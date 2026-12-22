@@ -1,6 +1,8 @@
+import { timingSafeEqual } from "node:crypto";
 import { Auth, readCookie, SESSION_COOKIE, SESSION_DAYS, type User } from "./auth";
 import type { Config } from "./config";
 import { openDb, type Db } from "./db";
+import { JobRunner } from "./jobs";
 import type { ApifyClient, Clock, SlackSender } from "./ports";
 
 export interface AppDeps {
@@ -29,11 +31,21 @@ export function createApp(deps: AppDeps): App {
   const auth = new Auth(db, config.sessionSecret, () => clock.now());
   auth.seedAdminIfNoUsers(config.initialAdminEmail, config.initialAdminPassword);
 
+  const jobs = new JobRunner({ db, config, clock, apify: deps.apify, slack: deps.slack });
+
   const secure = config.publicBaseUrl.startsWith("https://") ? "; Secure" : "";
   const sessionCookie = (value: string, maxAge: number) =>
     `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 
   const userFor = (req: Request) => auth.userForToken(readCookie(req.headers.get("cookie"), SESSION_COOKIE));
+
+  function tickAuthorized(req: Request) {
+    const given = /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
+    if (!config.jobTickSecret || !given) return false;
+    const a = Buffer.from(given);
+    const b = Buffer.from(config.jobTickSecret);
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
 
   async function handle(req: Request): Promise<Response> {
     const { pathname } = new URL(req.url);
@@ -60,6 +72,16 @@ export function createApp(deps: AppDeps): App {
     if (route === "GET /api/me") {
       const user = userFor(req);
       return user ? json({ user }) : json({ error: "not_signed_in" }, 401);
+    }
+
+    if (route === "POST /api/jobs/tick") {
+      if (!tickAuthorized(req)) return json({ error: "unauthorized" }, 401);
+      return json({ runs: await jobs.tick() });
+    }
+
+    if (route === "GET /api/jobs/status") {
+      if (!userFor(req)) return json({ error: "not_signed_in" }, 401);
+      return json(jobs.status());
     }
 
     return json({ error: "not_found" }, 404);

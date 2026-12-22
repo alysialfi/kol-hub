@@ -1,0 +1,28 @@
+# Local planning notes, issue drafts, and docs (kept out of the repo)
+.scratch/
+docs/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+coverage/
+
+# Local data
+data/
+backups/
+*.sqlite
+*.sqlite-journal
+*.db
+
+.DS_Store
+
+# Generated
+next-env.d.ts
+release/
+*.tsbuildinfo

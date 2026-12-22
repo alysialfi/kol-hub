@@ -45,6 +45,7 @@ export function createApp(deps: AppDeps): App {
         return json({ error: "invalid_request" }, 400);
       }
       const result = await auth.signIn(body.email, body.password);
+      if (result === "throttled") return json({ error: "too_many_attempts" }, 429);
       if (!result) return json({ error: "invalid_credentials" }, 401);
       return json({ user: result.user }, 200, {
         "set-cookie": sessionCookie(result.token, SESSION_DAYS * 86_400),

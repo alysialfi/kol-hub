@@ -30,7 +30,13 @@ function verifyPassword(password: string, stored: string): Promise<boolean> {
 // Verified against when the email is unknown, so both failures cost the same time.
 const DUMMY_HASH = hashPassword("dummy-password-for-timing");
 
+const MAX_FAILURES = 10;
+const FAILURE_WINDOW_MS = 15 * 60_000;
+
 export class Auth {
+  /** Failed sign-ins per email in the current window. In memory: a restart forgives, which is fine. */
+  private failures = new Map<string, { count: number; since: number }>();
+
   constructor(
     private db: Db,
     private secret: string,
@@ -45,15 +51,26 @@ export class Auth {
       .run(email.trim(), hashPassword(password), this.now().toISOString());
   }
 
-  /** Returns a session token for valid credentials of an active user, else null. */
-  async signIn(email: string, password: string): Promise<{ token: string; user: User } | null> {
+  /** A session token for valid credentials of an active user; null if wrong; "throttled" after too many failures. */
+  async signIn(email: string, password: string): Promise<{ token: string; user: User } | null | "throttled"> {
+    const key = email.trim().toLowerCase();
+    const nowMs = this.now().getTime();
+    const failed = this.failures.get(key);
+    if (failed && nowMs - failed.since >= FAILURE_WINDOW_MS) this.failures.delete(key);
+    if ((this.failures.get(key)?.count ?? 0) >= MAX_FAILURES) return "throttled";
+
     const row = this.db
       .prepare("SELECT id, email, role, active, password_hash FROM users WHERE email = ?")
       .get(email.trim()) as
       | { id: number; email: string; role: User["role"]; active: number; password_hash: string }
       | undefined;
     const ok = await verifyPassword(password, row?.password_hash ?? DUMMY_HASH);
-    if (!row || !ok || !row.active) return null;
+    if (!row || !ok || !row.active) {
+      const f = this.failures.get(key) ?? { count: 0, since: nowMs };
+      this.failures.set(key, { ...f, count: f.count + 1 });
+      return null;
+    }
+    this.failures.delete(key);
     // Housekeeping: expired sessions are only ever dead rows.
     this.db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(this.now().toISOString());
 

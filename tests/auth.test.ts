@@ -72,3 +72,27 @@ describe("sign-in", () => {
     expect((await call("/api/me", { cookie })).status).toBe(401);
   });
 });
+
+describe("repeated failed sign-ins", () => {
+  it("block that email for a while, even with the right password, then allow it again", async () => {
+    const { signIn, clock } = startApp();
+    for (let i = 0; i < 10; i++) {
+      expect((await signIn({ email: ADMIN.email, password: "wrong" })).res.status).toBe(401);
+    }
+    const blocked = await signIn();
+    expect(blocked.res.status).toBe(429);
+    expect(blocked.cookie).toBeUndefined();
+
+    clock.advanceMinutes(16);
+    expect((await signIn()).res.status).toBe(200);
+  });
+
+  it("do not block other emails, and a successful sign-in clears the count", async () => {
+    const { signIn } = startApp();
+    for (let i = 0; i < 9; i++) await signIn({ email: ADMIN.email, password: "wrong" });
+    expect((await signIn({ email: "someone@example.com", password: "x" })).res.status).toBe(401);
+    expect((await signIn()).res.status).toBe(200);
+    for (let i = 0; i < 9; i++) await signIn({ email: ADMIN.email, password: "wrong" });
+    expect((await signIn()).res.status).toBe(200);
+  });
+});

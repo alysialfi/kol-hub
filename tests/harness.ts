@@ -55,6 +55,7 @@ export function startApp(overrides: Partial<Config> = {}, startAt = "2026-01-05T
     publicBaseUrl: "http://localhost:3000",
     dataDir: join(root, "data"),
     backupDir: join(root, "backup"),
+    apifyToken: "apify-token-for-tests",
     ...overrides,
   };
   const clock = new FakeClock(new Date(startAt));

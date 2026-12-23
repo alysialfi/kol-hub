@@ -4,6 +4,7 @@ import type { Config } from "./config";
 import { openDb, type Db } from "./db";
 import { JobRunner } from "./jobs";
 import type { ApifyClient, Clock, SlackSender } from "./ports";
+import { isEmail, isPassword, isRole, Users } from "./users";
 
 export interface AppDeps {
   config: Config;
@@ -31,6 +32,7 @@ export function createApp(deps: AppDeps): App {
   const auth = new Auth(db, config.sessionSecret, () => clock.now());
   auth.seedAdminIfNoUsers(config.initialAdminEmail, config.initialAdminPassword);
 
+  const users = new Users(db, () => clock.now());
   const jobs = new JobRunner({ db, config, clock, apify: deps.apify, slack: deps.slack });
 
   const secure = config.publicBaseUrl.startsWith("https://") ? "; Secure" : "";
@@ -74,6 +76,22 @@ export function createApp(deps: AppDeps): App {
       return user ? json({ user }) : json({ error: "not_signed_in" }, 401);
     }
 
+    if (route === "POST /api/me/password") {
+      if (!userFor(req)) return json({ error: "not_signed_in" }, 401);
+      const body = (await req.json().catch(() => null)) as { currentPassword?: unknown; newPassword?: unknown } | null;
+      if (typeof body?.currentPassword !== "string" || !isPassword(body.newPassword)) {
+        return json({ error: "invalid_request" }, 400);
+      }
+      const result = await auth.changePassword(
+        readCookie(req.headers.get("cookie"), SESSION_COOKIE),
+        body.currentPassword,
+        body.newPassword,
+      );
+      if (result === "throttled") return json({ error: "too_many_attempts" }, 429);
+      if (result !== "ok") return json({ error: result }, result === "wrong_current_password" ? 403 : 401);
+      return json({ ok: true });
+    }
+
     if (route === "POST /api/jobs/tick") {
       if (!tickAuthorized(req)) return json({ error: "unauthorized" }, 401);
       return json({ runs: await jobs.tick() });
@@ -82,6 +100,48 @@ export function createApp(deps: AppDeps): App {
     if (route === "GET /api/jobs/status") {
       if (!userFor(req)) return json({ error: "not_signed_in" }, 401);
       return json(jobs.status());
+    }
+
+    if (/^\/api\/users(\/|$)/.test(pathname)) {
+      const user = userFor(req);
+      if (!user) return json({ error: "not_signed_in" }, 401);
+      if (user.role !== "admin") return json({ error: "forbidden" }, 403);
+
+      if (route === "GET /api/users") return json({ users: users.list() });
+
+      if (route === "POST /api/users") {
+        const body = (await req.json().catch(() => null)) as { email?: unknown; password?: unknown; role?: unknown } | null;
+        if (!isEmail(body?.email) || !isPassword(body.password) || !isRole(body.role)) {
+          return json({ error: "invalid_request" }, 400);
+        }
+        const created = users.create(body.email, body.password, body.role);
+        if (created === "email_taken") return json({ error: "email_taken" }, 409);
+        return json({ user: created }, 201);
+      }
+
+      const reset = /^POST \/api\/users\/(\d+)\/password$/.exec(route);
+      if (reset) {
+        const body = (await req.json().catch(() => null)) as { password?: unknown } | null;
+        if (!isPassword(body?.password)) return json({ error: "invalid_request" }, 400);
+        return users.resetPassword(Number(reset[1]), body.password) ? json({ ok: true }) : json({ error: "not_found" }, 404);
+      }
+
+      const edit = /^PATCH \/api\/users\/(\d+)$/.exec(route);
+      if (edit) {
+        const body = (await req.json().catch(() => null)) as { role?: unknown; active?: unknown } | null;
+        const hasRole = body?.role !== undefined;
+        const hasActive = body?.active !== undefined;
+        if (!body || (!hasRole && !hasActive) || (hasRole && !isRole(body.role)) || (hasActive && typeof body.active !== "boolean")) {
+          return json({ error: "invalid_request" }, 400);
+        }
+        const updated = users.update(Number(edit[1]), {
+          role: hasRole ? (body.role as "admin" | "member") : undefined,
+          active: hasActive ? (body.active as boolean) : undefined,
+        });
+        if (updated === "not_found") return json({ error: "not_found" }, 404);
+        if (updated === "last_admin") return json({ error: "last_admin" }, 409);
+        return json({ user: updated });
+      }
     }
 
     return json({ error: "not_found" }, 404);

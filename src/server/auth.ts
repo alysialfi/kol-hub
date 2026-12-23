@@ -54,10 +54,7 @@ export class Auth {
   /** A session token for valid credentials of an active user; null if wrong; "throttled" after too many failures. */
   async signIn(email: string, password: string): Promise<{ token: string; user: User } | null | "throttled"> {
     const key = email.trim().toLowerCase();
-    const nowMs = this.now().getTime();
-    const failed = this.failures.get(key);
-    if (failed && nowMs - failed.since >= FAILURE_WINDOW_MS) this.failures.delete(key);
-    if ((this.failures.get(key)?.count ?? 0) >= MAX_FAILURES) return "throttled";
+    if (this.throttled(key)) return "throttled";
 
     const row = this.db
       .prepare("SELECT id, email, role, active, password_hash FROM users WHERE email = ?")
@@ -66,8 +63,7 @@ export class Auth {
       | undefined;
     const ok = await verifyPassword(password, row?.password_hash ?? DUMMY_HASH);
     if (!row || !ok || !row.active) {
-      const f = this.failures.get(key) ?? { count: 0, since: nowMs };
-      this.failures.set(key, { ...f, count: f.count + 1 });
+      this.recordFailure(key);
       return null;
     }
     this.failures.delete(key);
@@ -81,6 +77,42 @@ export class Auth {
       .prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
       .run(this.hash(token), row.id, expires.toISOString(), now.toISOString());
     return { token, user: { id: row.id, email: row.email, role: row.role } };
+  }
+
+  /**
+   * Changes the signed-in user's own password. Wrong current passwords count toward the same throttle as
+   * sign-in. Every other session of the user ends; the one making the change stays.
+   */
+  async changePassword(
+    token: string | undefined,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<"ok" | "not_signed_in" | "wrong_current_password" | "throttled"> {
+    const user = this.userForToken(token);
+    if (!user) return "not_signed_in";
+    const key = user.email.toLowerCase();
+    if (this.throttled(key)) return "throttled";
+
+    const row = this.db.prepare("SELECT password_hash FROM users WHERE id = ?").get(user.id) as { password_hash: string };
+    if (!(await verifyPassword(currentPassword, row.password_hash))) {
+      this.recordFailure(key);
+      return "wrong_current_password";
+    }
+    this.failures.delete(key);
+    this.db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(newPassword), user.id);
+    this.db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?").run(user.id, this.hash(token!));
+    return "ok";
+  }
+
+  private throttled(key: string): boolean {
+    const failed = this.failures.get(key);
+    if (failed && this.now().getTime() - failed.since >= FAILURE_WINDOW_MS) this.failures.delete(key);
+    return (this.failures.get(key)?.count ?? 0) >= MAX_FAILURES;
+  }
+
+  private recordFailure(key: string) {
+    const f = this.failures.get(key) ?? { count: 0, since: this.now().getTime() };
+    this.failures.set(key, { ...f, count: f.count + 1 });
   }
 
   userForToken(token: string | undefined): User | null {

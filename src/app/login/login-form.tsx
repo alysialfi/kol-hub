@@ -37,17 +37,23 @@ export function LoginForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} style={{ display: "grid", gap: "0.75rem" }}>
-      <label>
+    <form onSubmit={onSubmit}>
+      <label className="field">
         Email
-        <input name="email" type="email" autoComplete="username" required style={{ display: "block", width: "100%" }} />
+        <input name="email" type="email" autoComplete="username" required />
       </label>
-      <label>
+      <label className="field">
         Password
-        <input name="password" type="password" autoComplete="current-password" required style={{ display: "block", width: "100%" }} />
+        <input name="password" type="password" autoComplete="current-password" required />
       </label>
-      {error && <p role="alert" style={{ color: "crimson", margin: 0 }}>{error}</p>}
-      <button type="submit" disabled={busy}>Sign in</button>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      <button type="submit" className="button" disabled={busy}>
+        Sign in
+      </button>
     </form>
   );
 }

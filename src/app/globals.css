@@ -1,0 +1,230 @@
+/* Tokens taken from the "KOL Dashboard" Penpot file (Home, KOL Report form). */
+:root {
+  --bg: #eef5fd;
+  --surface: #ffffff;
+  --border: #e2e8f0;
+  --divider: #f1f5f9;
+
+  --text: #0f172a;
+  --text-2: #334155;
+  --text-muted: #64748b;
+
+  --primary: #2563eb;
+  --primary-tint: #dbeafe;
+  --sky: #38bdf8;
+  --danger: #dc2626;
+
+  --radius-input: 12px;
+  --radius-card: 20px;
+  --shadow-card: 0 6px 24px rgba(29, 78, 216, 0.07);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Logo mark */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 20px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--sky), var(--primary));
+  color: #fff;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+/* App header */
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 40px;
+  padding: 30px 48px 0;
+  max-width: 1440px;
+  margin: 0 auto;
+}
+.nav {
+  display: flex;
+  gap: 20px;
+  flex: 1;
+}
+.nav a {
+  position: relative;
+  padding: 10px 8px;
+  color: var(--text-muted);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.nav a[aria-current="page"] {
+  color: var(--primary);
+  font-weight: 700;
+}
+.nav a[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+.user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--primary-tint);
+  color: var(--primary);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.user-email {
+  font-weight: 600;
+}
+.user-role {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.link-button {
+  margin-left: 8px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.link-button:hover {
+  background: var(--primary-tint);
+}
+
+.page {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 32px 48px;
+}
+
+/* Sign-in */
+.auth {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+.card {
+  width: 100%;
+  max-width: 400px;
+  padding: 32px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.card h1 {
+  margin: 28px 0 4px;
+  font-size: 22px;
+  font-weight: 800;
+}
+.card .subtitle {
+  margin: 0 0 24px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.field {
+  display: block;
+  margin-bottom: 16px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.field input {
+  display: block;
+  width: 100%;
+  height: 46px;
+  margin-top: 6px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+}
+.field input:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-tint);
+}
+.button {
+  width: 100%;
+  height: 46px;
+  border: 0;
+  border-radius: var(--radius-input);
+  background: var(--primary);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.button:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+.button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.error {
+  margin: 0 0 16px;
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .app-header {
+    padding: 16px 16px 0;
+    gap: 16px;
+  }
+  .page {
+    padding: 24px 16px;
+  }
+  .user-text {
+    display: none;
+  }
+}

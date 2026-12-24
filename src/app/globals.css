@@ -331,6 +331,11 @@ select,
   flex-wrap: wrap;
   gap: 4px;
 }
+.table .link-button {
+  display: inline-block;
+  margin: 0;
+  text-decoration: none;
+}
 .row-actions .link-button {
   margin: 0;
   color: var(--primary);

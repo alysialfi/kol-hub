@@ -80,8 +80,9 @@ export class Auth {
   }
 
   /**
-   * Changes the signed-in user's own password. Wrong current passwords count toward the same throttle as
-   * sign-in. Every other session of the user ends; the one making the change stays.
+   * Changes the signed-in user's own password. Wrong current passwords are throttled on their own counter,
+   * so guessing here can't lock the owner out of signing in. Every other session of the user ends; the one
+   * making the change stays.
    */
   async changePassword(
     token: string | undefined,
@@ -90,7 +91,7 @@ export class Auth {
   ): Promise<"ok" | "not_signed_in" | "wrong_current_password" | "throttled"> {
     const user = this.userForToken(token);
     if (!user) return "not_signed_in";
-    const key = user.email.toLowerCase();
+    const key = `change-password:${user.email.toLowerCase()}`;
     if (this.throttled(key)) return "throttled";
 
     const row = this.db.prepare("SELECT password_hash FROM users WHERE id = ?").get(user.id) as { password_hash: string };
@@ -99,7 +100,14 @@ export class Auth {
       return "wrong_current_password";
     }
     this.failures.delete(key);
-    this.db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(newPassword), user.id);
+
+    // The verify above was slow. If an Admin reset the password or deactivated the user meanwhile, the
+    // session is gone and the stored hash differs: don't overwrite their change.
+    if (!this.userForToken(token)) return "not_signed_in";
+    const changed = this.db
+      .prepare("UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?")
+      .run(hashPassword(newPassword), user.id, row.password_hash).changes;
+    if (!changed) return "not_signed_in";
     this.db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?").run(user.id, this.hash(token!));
     return "ok";
   }

@@ -38,7 +38,13 @@ describe("creating users", () => {
     const t = startApp();
     const { createMember } = await adminWith(t);
 
-    for (const bad of [{ email: "not-an-email" }, { password: "short" }, { role: "owner" }, { email: 5 }]) {
+    for (const bad of [
+      { email: "not-an-email" },
+      { password: "short" },
+      { password: "x".repeat(257) },
+      { role: "owner" },
+      { email: 5 },
+    ]) {
       const res = await createMember(bad);
       expect(res.status).toBe(400);
       expect((await res.json()).error).toBe("invalid_request");
@@ -103,22 +109,44 @@ describe("roles and deactivation", () => {
     const adminId = (await (await t.call("/api/me", { cookie: admin.cookie })).json()).user.id;
     const memberId = (await (await admin.createMember()).json()).user.id;
 
-    // The only Admin can't step down or be switched off, not even by themselves.
+    // The only Admin can't step down or be switched off.
     for (const body of [{ role: "member" }, { active: false }]) {
       const res = await patch(t, adminId, body, admin.cookie);
       expect(res.status).toBe(409);
       expect((await res.json()).error).toBe("last_admin");
     }
 
-    // Promote the member: now either can step down, but only one at a time.
+    // Promote the member, who then demotes the original Admin: the member is now the only Admin.
     const promoted = await patch(t, memberId, { role: "admin" }, admin.cookie);
     expect(promoted.status).toBe(200);
     expect((await promoted.json()).user.role).toBe("admin");
-    expect((await patch(t, adminId, { role: "member" }, admin.cookie)).status).toBe(200);
+    const second = (await t.signIn(MEMBER)).cookie!;
+    expect((await patch(t, adminId, { role: "member" }, second)).status).toBe(200);
 
-    const nowOnlyAdmin = (await t.signIn(MEMBER)).cookie!;
-    const res = await patch(t, memberId, { role: "member" }, nowOnlyAdmin);
-    expect(res.status).toBe(409);
+    // Now the original is a plain Member: the last Admin can't be touched, by anyone.
+    const original = (await t.signIn()).cookie!;
+    expect((await patch(t, memberId, { active: false }, second)).status).toBe(409);
+    expect((await patch(t, memberId, { role: "member" }, original)).status).toBe(403);
+  });
+
+  it("doesn't let an Admin change their own role or active flag, or reset their own password here", async () => {
+    const t = startApp();
+    const admin = await adminWith(t);
+    const adminId = (await (await t.call("/api/me", { cookie: admin.cookie })).json()).user.id;
+    await admin.createMember({ role: "admin" });
+
+    for (const body of [{ role: "member" }, { active: false }]) {
+      const res = await patch(t, adminId, body, admin.cookie);
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe("own_account");
+    }
+    const reset = await t.post(`/api/users/${adminId}/password`, { password: "long-enough-9" }, { cookie: admin.cookie });
+    expect(reset.status).toBe(409);
+    expect((await reset.json()).error).toBe("own_account");
+
+    // Nothing changed: still an active Admin, same password, same session.
+    expect((await t.call("/api/me", { cookie: admin.cookie })).status).toBe(200);
+    expect((await t.signIn()).res.status).toBe(200);
   });
 
   it("does not count a deactivated Admin as an active one", async () => {
@@ -194,7 +222,7 @@ describe("changing your own password", () => {
     expect((await t.signIn(MEMBER)).res.status).toBe(200);
   });
 
-  it("counts wrong current passwords toward the sign-in throttle", async () => {
+  it("throttles repeated wrong current passwords without locking the owner out of sign-in", async () => {
     const t = startApp();
     const admin = await adminWith(t);
     await admin.createMember();
@@ -205,5 +233,18 @@ describe("changing your own password", () => {
     }
     const res = await change(t, { currentPassword: MEMBER.password, newPassword: "my-own-new-pass-3" }, here);
     expect(res.status).toBe(429);
+    // Someone with a stolen session can't use this to block the real owner from signing in.
+    expect((await t.signIn(MEMBER)).res.status).toBe(200);
+  });
+
+  it("rejects oversized passwords instead of hashing them", async () => {
+    const t = startApp();
+    const admin = await adminWith(t);
+    await admin.createMember();
+    const here = (await t.signIn(MEMBER)).cookie!;
+
+    const big = "x".repeat(257);
+    expect((await change(t, { currentPassword: big, newPassword: "my-own-new-pass-3" }, here)).status).toBe(400);
+    expect((await change(t, { currentPassword: MEMBER.password, newPassword: big }, here)).status).toBe(400);
   });
 });

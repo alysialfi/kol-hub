@@ -23,10 +23,12 @@ const toUser = (r: Row): ManagedUser => ({
 });
 
 export const MIN_PASSWORD_LENGTH = 8;
+/** Bounds the work of hashing: scrypt on a huge string would stall the server. */
+export const MAX_PASSWORD_LENGTH = 256;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const isEmail = (v: unknown): v is string => typeof v === "string" && EMAIL.test(v.trim());
-export const isPassword = (v: unknown): v is string => typeof v === "string" && v.length >= MIN_PASSWORD_LENGTH;
+export const isPassword = (v: unknown): v is string => typeof v === "string" && v.length >= MIN_PASSWORD_LENGTH && v.length <= MAX_PASSWORD_LENGTH;
 export const isRole = (v: unknown): v is User["role"] => v === "admin" || v === "member";
 
 export class Users {
@@ -43,21 +45,30 @@ export class Users {
     return this.get(Number(result.lastInsertRowid))!;
   }
 
-  /** Sets a new password and ends every session of that user. False if there is no such user. */
-  resetPassword(id: number, password: string): boolean {
+  /**
+   * Sets a new password and ends every session of that user. Admins reset their own password on the
+   * account page instead, where the current password is checked.
+   */
+  resetPassword(actingUserId: number, id: number, password: string): true | "not_found" | "own_account" {
+    if (id === actingUserId) return "own_account";
     const changed = this.db
       .prepare("UPDATE users SET password_hash = ? WHERE id = ?")
       .run(hashPassword(password), id).changes;
-    if (!changed) return false;
+    if (!changed) return "not_found";
     this.endSessions(id);
     return true;
   }
 
   /**
    * Changes a user's role and/or active flag. The last active Admin can't be demoted or deactivated.
-   * Deactivating ends the user's sessions on the spot.
+   * Deactivating ends the user's sessions on the spot. Nobody changes their own role or active flag here:
+   * demoting or deactivating yourself would just lock you out of the page you're using.
    */
-  update(id: number, change: { role?: User["role"]; active?: boolean }): ManagedUser | "not_found" | "last_admin" {
+  update(
+    actingUserId: number,
+    id: number,
+    change: { role?: User["role"]; active?: boolean },
+  ): ManagedUser | "not_found" | "last_admin" | "own_account" {
     const current = this.get(id);
     if (!current) return "not_found";
     const role = change.role ?? current.role;
@@ -70,6 +81,8 @@ export class Users {
         .get() as { n: number };
       if (n <= 1) return "last_admin";
     }
+
+    if (id === actingUserId && (role !== current.role || active !== current.active)) return "own_account";
 
     this.db.prepare("UPDATE users SET role = ?, active = ? WHERE id = ?").run(role, active ? 1 : 0, id);
     if (!active) this.endSessions(id);

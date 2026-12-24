@@ -14,6 +14,7 @@ type Message = { kind: "error" | "ok"; text: string };
 const ERRORS: Record<string, string> = {
   email_taken: "That email already has an account.",
   last_admin: "At least one active Admin is required.",
+  own_account: "You can't change your own access or reset your own password here. Use Your account.",
   invalid_request: "Check the details: a valid email and a password of at least 8 characters.",
   forbidden: "Only Admins can manage users.",
   not_signed_in: "You were signed out. Reload and sign in again.",
@@ -52,6 +53,7 @@ export function UsersManager({ currentUserId }: { currentUserId: number }) {
       if (!res.ok) {
         const error = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "";
         setMessage({ kind: "error", text: ERRORS[error] ?? "Something went wrong. Try again." });
+        await load(); // so the table never shows a change the server refused
         return false;
       }
       setMessage({ kind: "ok", text: success });
@@ -186,7 +188,7 @@ function UserRows(props: {
           <select
             aria-label={`Role for ${user.email}`}
             value={user.role}
-            disabled={props.busy}
+            disabled={props.busy || props.isYou}
             onChange={(e) => props.onRole(e.target.value as ManagedUser["role"])}
           >
             <option value="member">Member</option>
@@ -199,14 +201,20 @@ function UserRows(props: {
           </span>
         </td>
         <td>
-          <div className="row-actions">
-            <button className="link-button" disabled={props.busy} onClick={props.onToggleReset}>
-              Reset password
-            </button>
-            <button className="link-button" disabled={props.busy} onClick={() => props.onActive(!user.active)}>
-              {user.active ? "Deactivate" : "Reactivate"}
-            </button>
-          </div>
+          {props.isYou ? (
+            <a className="link-button" href="/account">
+              Change your password
+            </a>
+          ) : (
+            <div className="row-actions">
+              <button className="link-button" disabled={props.busy} onClick={props.onToggleReset}>
+                Reset password
+              </button>
+              <button className="link-button" disabled={props.busy} onClick={() => props.onActive(!user.active)}>
+                {user.active ? "Deactivate" : "Reactivate"}
+              </button>
+            </div>
+          )}
         </td>
       </tr>
       {props.resetting && (

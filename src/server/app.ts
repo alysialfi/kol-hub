@@ -4,7 +4,7 @@ import type { Config } from "./config";
 import { openDb, type Db } from "./db";
 import { JobRunner } from "./jobs";
 import type { ApifyClient, Clock, SlackSender } from "./ports";
-import { isEmail, isPassword, isRole, Users } from "./users";
+import { isEmail, isPassword, isRole, MAX_PASSWORD_LENGTH, Users } from "./users";
 
 export interface AppDeps {
   config: Config;
@@ -79,7 +79,11 @@ export function createApp(deps: AppDeps): App {
     if (route === "POST /api/me/password") {
       if (!userFor(req)) return json({ error: "not_signed_in" }, 401);
       const body = (await req.json().catch(() => null)) as { currentPassword?: unknown; newPassword?: unknown } | null;
-      if (typeof body?.currentPassword !== "string" || !isPassword(body.newPassword)) {
+      if (
+        typeof body?.currentPassword !== "string" ||
+        body.currentPassword.length > MAX_PASSWORD_LENGTH ||
+        !isPassword(body.newPassword)
+      ) {
         return json({ error: "invalid_request" }, 400);
       }
       const result = await auth.changePassword(
@@ -123,7 +127,10 @@ export function createApp(deps: AppDeps): App {
       if (reset) {
         const body = (await req.json().catch(() => null)) as { password?: unknown } | null;
         if (!isPassword(body?.password)) return json({ error: "invalid_request" }, 400);
-        return users.resetPassword(Number(reset[1]), body.password) ? json({ ok: true }) : json({ error: "not_found" }, 404);
+        const done = users.resetPassword(user.id, Number(reset[1]), body.password);
+        if (done === "not_found") return json({ error: "not_found" }, 404);
+        if (done === "own_account") return json({ error: "own_account" }, 409);
+        return json({ ok: true });
       }
 
       const edit = /^PATCH \/api\/users\/(\d+)$/.exec(route);
@@ -134,12 +141,12 @@ export function createApp(deps: AppDeps): App {
         if (!body || (!hasRole && !hasActive) || (hasRole && !isRole(body.role)) || (hasActive && typeof body.active !== "boolean")) {
           return json({ error: "invalid_request" }, 400);
         }
-        const updated = users.update(Number(edit[1]), {
+        const updated = users.update(user.id, Number(edit[1]), {
           role: hasRole ? (body.role as "admin" | "member") : undefined,
           active: hasActive ? (body.active as boolean) : undefined,
         });
         if (updated === "not_found") return json({ error: "not_found" }, 404);
-        if (updated === "last_admin") return json({ error: "last_admin" }, 409);
+        if (updated === "last_admin" || updated === "own_account") return json({ error: updated }, 409);
         return json({ user: updated });
       }
     }
